@@ -1,0 +1,176 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openmedreason"
+version = "1.0.0"
+description = "SFT + GRPO fine-tuning and PKR (Perception / Knowledge / Rationale) rubric evaluation of medical vision-language models on the OpenMedReason dataset."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [
+    {name = "Negin Baghbanzadeh"},
+    {name = "Pritam Sarkar"},
+    {name = "Michael Colacci"},
+    {name = "Abeer Badawi"},
+    {name = "Adibvafa Fallahpour"},
+    {name = "Arash Afkanpour"},
+    {name = "Leonid Sigal"},
+    {name = "Ali Etemad"},
+    {name = "Elham Dolatabadi"},
+]
+# Base install (`pip install -e .`) is CPU-only: enough for building the dataset
+# (train/SFT/build_dataset.py) and the API-free answer scoring
+# (evaluation/eval_answer.py). The GPU training / generation stack lives in the
+# `train` extra. `import openmedreason` (dataset loading / prompt formatting)
+# works on the base install.
+dependencies = [
+    # The OpenMedReason parquet files use the `List` feature type (datasets>=4).
+    "datasets>=4.0",
+    "pillow",
+]
+
+[project.optional-dependencies]
+# GPU training + generation (train/SFT, train/GRPO, evaluation/generate.py).
+# torch, unsloth, bitsandbytes, triton and flash-attn need a CUDA GPU and a build
+# toolchain; `flash-attn` needs torch installed first (it has no build
+# isolation), so install torch, then this extra.
+train = [
+    "torch",
+    "transformers==4.57.1",
+    "accelerate",
+    "peft",
+    "trl",
+    "unsloth",
+    "pytorch_lightning",
+    "rich",  # pytorch_lightning's RichModelSummary (train/SFT/train.py)
+    "wandb",
+    "bitsandbytes",
+    "triton",
+    "flash-attn>=2.3.0",
+]
+# LLM judge backends for the PKR evaluation (evaluation/eval_pkr.py).
+eval = [
+    "openai>=1.0",
+    "anthropic>=0.40",
+]
+# Tests and linters (CPU-only).
+dev = [
+    "pytest",
+    "black",
+    "ruff",
+    "mypy",
+    "isort",
+    "pre-commit",
+]
+
+[project.urls]
+Paper = "https://arxiv.org/abs/2606.12169"
+Dataset = "https://huggingface.co/datasets/neginb/OpenMedReason"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["openmedreason*"]
+
+[tool.black]
+line-length = 120
+target-version = ["py311"]
+include = '\.pyi?$'
+exclude = '''
+/(
+    \.git
+  | \.venv
+  | \.eggs
+  | \.tox
+  | build
+  | dist
+  | __pycache__
+  | \.ipynb_checkpoints
+)/
+'''
+# ML entrypoints keep hand-aligned formatting and imports-after-setup-code; they
+# are exempt from black (and from isort via `# isort: skip_file`, from ruff's
+# import rules via per-file-ignores below, and from mypy via the pre-commit
+# `files:` filter). The library and the pure helpers (jsonio.py, rewards.py)
+# are fully formatted and checked.
+force-exclude = '''
+(
+    train/SFT/train\.py
+  | train/SFT/export_sft_checkpoint\.py
+  | train/GRPO/train_grpo\.py
+  | evaluation/generate\.py
+)
+'''
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+exclude = [
+    ".git",
+    ".venv",
+    "__pycache__",
+    "build",
+    "dist",
+    "*.egg-info",
+    ".ipynb_checkpoints",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "C",   # flake8-comprehensions
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+]
+ignore = [
+    "E501",  # line too long (handled by black)
+    "B008",  # do not perform function calls in argument defaults
+    "C901",  # too complex
+]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401", "F403"]  # re-export via `import *`
+# ML entrypoints must set env / suppress AMD detection before importing
+# unsloth+torch, so their imports legitimately come after module-level code
+# (E402) and must not be reordered by the import sorter (I). C408: kwargs are
+# built with dict(...) so keys can be popped for TRL-version compatibility.
+"train/SFT/train.py" = ["E402", "F401", "I", "C408"]
+"train/SFT/export_sft_checkpoint.py" = ["E402", "F401", "I"]
+"train/GRPO/train_grpo.py" = ["E402", "F401", "I", "C408"]
+"evaluation/generate.py" = ["E402", "F401", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["openmedreason", "jsonio", "rewards", "judge"]
+
+[tool.isort]
+profile = "black"
+line_length = 120
+multi_line_output = 3
+include_trailing_comma = true
+force_grid_wrap = 0
+use_parentheses = true
+ensure_newline_before_comments = true
+known_first_party = ["openmedreason", "jsonio", "rewards", "judge"]
+skip_glob = ["**/venv/**", "**/.venv/**", "**/build/**"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = true
+ignore_missing_imports = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
